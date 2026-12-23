@@ -40,22 +40,16 @@ const oauthOptions = [
       </svg>
     ),
   },
-  {
-    label: 'Continue With Instagram',
-    provider: 'linkedin' as const,
-    brand: '#E1306C',
-    icon: (
-      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-        <path fill="currentColor" d="M7.75 2h8.5A5.75 5.75 0 0 1 22 7.75v8.5A5.75 5.75 0 0 1 16.25 22h-8.5A5.75 5.75 0 0 1 2 16.25v-8.5A5.75 5.75 0 0 1 7.75 2Zm0 1.8A3.96 3.96 0 0 0 3.8 7.75v8.5A3.96 3.96 0 0 0 7.75 20.2h8.5a3.96 3.96 0 0 0 3.95-3.95v-8.5a3.96 3.96 0 0 0-3.95-3.95h-8.5Zm8.96 1.53a1.12 1.12 0 1 1 0 2.24 1.12 1.12 0 0 1 0-2.24ZM12 6.5A5.5 5.5 0 1 1 6.5 12 5.5 5.5 0 0 1 12 6.5Zm0 1.8A3.7 3.7 0 1 0 15.7 12 3.7 3.7 0 0 0 12 8.3Z" />
-      </svg>
-    ),
-  },
 ];
 
 export function SignUpForm({ onSwitchToSignIn }: SignUpFormProps) {
-  const { signInWithOAuth } = useAuth();
+  const { signInWithOAuth, signUp } = useAuth();
   const [isAuthenticating, setIsAuthenticating] = useState<string | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(null);
+  const [form, setForm] = useState({ firstName: '', lastName: '', email: '', phone: '', password: '' });
+  const [submitting, setSubmitting] = useState(false);
+  const [signupError, setSignupError] = useState<string | null>(null);
+  const [confirmationSent, setConfirmationSent] = useState(false);
 
   async function handleOAuth(provider: 'google' | 'apple' | 'facebook' | 'linkedin') {
     setOauthError(null);
@@ -67,6 +61,41 @@ export function SignUpForm({ onSwitchToSignIn }: SignUpFormProps) {
       setOauthError(error instanceof Error ? error.message : 'Unable to continue with this provider right now.');
     } finally {
       setIsAuthenticating(null);
+    }
+  }
+
+  async function handleEmailSignUp(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setSignupError(null);
+
+    if (!form.firstName.trim() || !form.lastName.trim()) {
+      setSignupError('Enter your first and last name.');
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) {
+      setSignupError('Enter a valid email address.');
+      return;
+    }
+    if (form.password.length < 12) {
+      setSignupError('Use a password with at least 12 characters.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const result = await signUp({
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        email: form.email.trim().toLowerCase(),
+        phone: form.phone.trim(),
+        password: form.password,
+      });
+      setConfirmationSent(result.needsEmailConfirmation);
+    } catch (error) {
+      setSignupError(error instanceof Error ? error.message : 'Unable to create your account. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -90,7 +119,7 @@ export function SignUpForm({ onSwitchToSignIn }: SignUpFormProps) {
         Join Havelle Agency to book professional cleaning services in minutes.
       </p>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {!confirmationSent && <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {oauthOptions.map((option) => (
           <button
             key={option.label}
@@ -136,7 +165,7 @@ export function SignUpForm({ onSwitchToSignIn }: SignUpFormProps) {
             <span style={{ textAlign: 'center' }}>{option.label}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {oauthError && (
         <p className="error-text" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>
@@ -144,7 +173,7 @@ export function SignUpForm({ onSwitchToSignIn }: SignUpFormProps) {
         </p>
       )}
 
-      <div
+      {!confirmationSent && <div
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -157,9 +186,50 @@ export function SignUpForm({ onSwitchToSignIn }: SignUpFormProps) {
         }}
       >
         <span style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.12)' }} />
-        <span>or</span>
+        <span>or sign up with email</span>
         <span style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.12)' }} />
-      </div>
+      </div>}
+
+      {confirmationSent ? (
+        <div className="glass" role="status" style={{ padding: 16, borderLeft: '3px solid var(--clr-green)' }}>
+          <p style={{ margin: 0, fontSize: '0.875rem' }}>
+            Check your inbox to verify your email address and finish creating your account. The confirmation link returns you to Havelle Agency.
+          </p>
+        </div>
+      ) : (
+        <form onSubmit={handleEmailSignUp} style={{ display: 'flex', flexDirection: 'column', gap: 12 }} noValidate>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 150px' }}>
+              <label htmlFor="signup-first-name">First name</label>
+              <input id="signup-first-name" className="input" autoComplete="given-name" value={form.firstName} onChange={(event) => setForm({ ...form, firstName: event.target.value })} required />
+            </div>
+            <div className="field" style={{ flex: '1 1 150px' }}>
+              <label htmlFor="signup-last-name">Last name</label>
+              <input id="signup-last-name" className="input" autoComplete="family-name" value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })} required />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="signup-email">Email address</label>
+            <input id="signup-email" type="email" className="input" autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="you@example.com" required />
+          </div>
+          <div className="field">
+            <label htmlFor="signup-phone">Phone number <span style={{ color: 'var(--text-muted)' }}>(optional)</span></label>
+            <input id="signup-phone" type="tel" className="input" autoComplete="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="signup-password">Password</label>
+            <input id="signup-password" type="password" className="input" autoComplete="new-password" minLength={12} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required />
+            <small style={{ color: 'var(--text-muted)' }}>At least 12 characters.</small>
+          </div>
+          {signupError && <p className="error-text" role="alert">{signupError}</p>}
+          <button type="submit" className="btn btn-success btn-block" disabled={submitting || isAuthenticating !== null} style={{ borderRadius: 28, minHeight: 46 }}>
+            {submitting ? 'Creating account…' : 'Create Account'}
+          </button>
+          <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+            We&apos;ll send a verification link before your account is activated.
+          </p>
+        </form>
+      )}
 
       <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-muted)', textAlign: 'center' }}>
         Already have an account?{' '}

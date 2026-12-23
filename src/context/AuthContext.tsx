@@ -49,7 +49,7 @@ export function mapAuthError(error: unknown): string {
     return 'Please verify your email address before signing in. Check your inbox for the confirmation link.';
   }
   if (message.includes('user already registered') || message.includes('already registered')) {
-    return 'An account with this email already exists. Try signing in instead.';
+    return 'If this address is eligible for registration, next steps will be sent to its inbox.';
   }
   if (message.includes('password should be at least') || message.includes('password')) {
     return 'Your password does not meet the minimum security requirements.';
@@ -72,13 +72,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadProfile = useCallback(async (userId: string) => {
+  const loadProfile = useCallback(async (userId: string, shouldApply: () => boolean = () => true) => {
     const { data: profileRow, error: profileError } = await supabase
       .from('profiles')
       .select('*')
       .eq('user_id', userId)
       .maybeSingle();
 
+    if (!shouldApply()) return;
     if (profileError || !profileRow) {
       setProfile(null);
       setCustomerProfile(null);
@@ -92,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .eq('profile_id', profileRow.id)
       .maybeSingle();
 
+    if (!shouldApply()) return;
     setCustomerProfile((customerRow as CustomerProfile) ?? null);
   }, []);
 
@@ -103,34 +105,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let profileRequest = 0;
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!active) return;
-      setSession(data.session);
-      if (data.session?.user) {
-        await loadProfile(data.session.user.id);
-      }
-      setLoading(false);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      const requestId = ++profileRequest;
       setSession(newSession);
       if (newSession?.user) {
-        await loadProfile(newSession.user.id);
+        // Do not await Supabase queries inside onAuthStateChange: Auth holds a lock
+        // while notifying listeners, so nested Auth/Data requests can stall it.
+        window.setTimeout(() => {
+          if (!active || requestId !== profileRequest) return;
+          void loadProfile(newSession.user.id, () => active && requestId === profileRequest).finally(() => {
+            if (active && requestId === profileRequest) setLoading(false);
+          });
+        }, 0);
       } else {
+        profileRequest += 1;
         setProfile(null);
         setCustomerProfile(null);
+        setLoading(false);
       }
     });
 
     return () => {
       active = false;
+      profileRequest += 1;
       listener.subscription.unsubscribe();
     };
   }, [loadProfile]);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
     if (error) throw new Error(mapAuthError(error));
   }, []);
 
@@ -153,9 +158,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = useCallback(async (payload: SignUpPayload) => {
     const { data, error } = await supabase.auth.signUp({
-      email: payload.email,
+      email: payload.email.trim().toLowerCase(),
       password: payload.password,
       options: {
+        emailRedirectTo: `${window.location.origin}/`,
         data: {
           first_name: payload.firstName,
           last_name: payload.lastName,
@@ -179,7 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendPasswordReset = useCallback(async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     if (error) throw new Error(mapAuthError(error));

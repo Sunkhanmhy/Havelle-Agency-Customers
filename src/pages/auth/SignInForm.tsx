@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { setRememberMe } from '../../lib/supabaseClient';
 import { GlassCard } from '../../components/GlassCard';
@@ -11,7 +11,6 @@ interface SignInFormProps {
 
 export function SignInForm({ onSwitchToSignUp }: SignInFormProps) {
   const { signIn } = useAuth();
-  const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -34,7 +33,7 @@ export function SignInForm({ onSwitchToSignUp }: SignInFormProps) {
     try {
       setRememberMe(remember);
       await signIn(email.trim(), password);
-      navigate('/dashboard', { replace: true });
+      // AuthPage redirects only after AuthContext receives and stores the session.
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed. Please try again.');
     } finally {
